@@ -37,6 +37,18 @@ export function flavourVocabulary(products: { flavour: string | null }[]) {
   return [...set].sort((a, b) => b.length - a.length);
 }
 
+/**
+ * Drop the brand from the front of a name, including a bracketed repeat:
+ * "ON (Optimum Nutrition) Performance Whey" -> "Performance Whey".
+ */
+export function stripBrand(name: string, brandPrefix: RegExp, label = "") {
+  let s = name.trim().replace(brandPrefix, "").trim();
+  s = s.replace(/^\(([^)]*)\)\s*/, (m, inner: string) =>
+    brandPrefix.test(inner.trim()) || inner.trim().toLowerCase() === label.toLowerCase() ? "" : m,
+  );
+  return s.trim();
+}
+
 /** "ON Gold Standard 100% Whey Protein | For Muscle Recovery | Flavour Powder Double Rich Chocolate" */
 export function splitTitle(title: string, brandPrefix: RegExp, knownFlavours: string[] = []) {
   const parts = title.split("|").map((s) => s.trim()).filter(Boolean);
@@ -63,8 +75,7 @@ export function splitTitle(title: string, brandPrefix: RegExp, knownFlavours: st
         h = `${h.slice(0, at)} ${h.slice(at + hit.length)}`;
       }
     }
-    return h
-      .replace(brandPrefix, "")
+    return stripBrand(h, brandPrefix)
       .replace(/\(\s*on\s*\)/i, "")
       .replace(/\b\d+(?:\.\d+)?\s*(lbs?|kg|g|gm|ml|l|servings?|scoops?)\b/gi, "")
       .replace(/^[,\s-]+|[,\s-]+$/g, "")

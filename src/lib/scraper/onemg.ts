@@ -12,6 +12,7 @@ const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const DELAY_MS = 1200;
 const SORTS = ["price_low", "price_high", "rating", "discount"] as const;
+const PAGE = 20; // products per category page
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface OneMgItem {
@@ -52,12 +53,16 @@ function initialState(html: string): Record<string, unknown> | null {
 
 interface PageData {
   widgets?: { type?: string; data?: unknown[] }[];
-  filterData?: { values?: { name: string; filters?: { value: string }[] }[] };
+  filterData?: { values?: { name: string; filters?: { value: string; count?: number | null }[] }[] };
   meta?: { total_record_count?: number };
 }
 
 async function getPage(path: string, params: Record<string, string> = {}): Promise<PageData> {
-  const qs = new URLSearchParams(params).toString();
+  // Not URLSearchParams: it writes "(" as %28, and 1mg doesn't match
+  // "Optimum Nutrition (ON)" that way. encodeURIComponent leaves ( ) as they are.
+  const qs = Object.entries(params)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
   const url = `${SOURCES.onemg.origin}${path}${qs ? `?${qs}` : ""}`;
   const res = await fetch(url, {
     headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "en-IN" },
@@ -120,33 +125,55 @@ export async function fetchOneMg(log: (m: string) => void = () => {}) {
       // 1) Learn the exact brand names this category uses.
       const first = await getPage(cat.path);
       const brandFilter = first.filterData?.values?.find((v) => v.name.toLowerCase() === "brand");
-      const names = (brandFilter?.filters ?? []).map((f) => f.value);
-      const wanted = names
-        .map((n) => ({ n, b: BRANDS.find((b) => b.onemg.test(n)) }))
-        .filter((x): x is { n: string; b: Brand } => !!x.b);
+      const wanted = (brandFilter?.filters ?? [])
+        .map((f) => ({ n: f.value, count: f.count ?? 0, b: BRANDS.find((b) => b.onemg.test(f.value)) }))
+        .filter((x): x is { n: string; count: number; b: Brand } => !!x.b && x.count > 0);
       if (!wanted.length) {
         log(`1mg          ${cat.path.split("/").pop()} none of our brands`);
         continue;
       }
-      const brands = [...new Set(wanted.map((w) => w.b))];
 
-      // 2) All our brands at once, in up to four orders, until we've seen them all.
-      let total = Infinity;
-      const seen = new Set<string>();
-      for (const sort of SORTS) {
-        await sleep(DELAY_MS);
-        const page = await getPage(cat.path, { brand: wanted.map((w) => w.n).join(","), filter: "true", sort });
-        total = page.meta?.total_record_count ?? total;
-        for (const raw of gridItems(page)) {
-          const it = toItem(raw, cat.slug, brands);
-          if (!it) continue;
-          seen.add(it.id);
-          if (!items.has(it.id)) items.set(it.id, it);
+      // 2) A page shows 20 products, so pack small brands together into groups of
+      //    at most 20 (one request each). A brand with more gets its own group,
+      //    read in up to four sort orders (cheapest and dearest ends first).
+      const groups: (typeof wanted)[] = [];
+      let open: typeof wanted = [];
+      let openCount = 0;
+      for (const w of [...wanted].sort((a, b) => a.count - b.count)) {
+        if (w.count > PAGE) {
+          groups.push([w]);
+        } else if (openCount + w.count > PAGE) {
+          groups.push(open);
+          open = [w];
+          openCount = w.count;
+        } else {
+          open.push(w);
+          openCount += w.count;
         }
-        if (seen.size >= total) break;
       }
-      const gap = Number.isFinite(total) && seen.size < total ? ` (${total - seen.size} not reached)` : "";
-      log(`1mg          ${cat.path.split("/").pop()?.padEnd(24)} ${seen.size}/${total}${gap}`);
+      if (open.length) groups.push(open);
+
+      const expected = wanted.reduce((s, w) => s + w.count, 0);
+      const seen = new Set<string>();
+      for (const group of groups) {
+        const brands = [...new Set(group.map((w) => w.b))];
+        const groupTotal = group.reduce((s, w) => s + w.count, 0);
+        const groupSeen = new Set<string>();
+        for (const sort of SORTS) {
+          await sleep(DELAY_MS);
+          const page = await getPage(cat.path, { brand: group.map((w) => w.n).join(","), filter: "true", sort });
+          for (const raw of gridItems(page)) {
+            const it = toItem(raw, cat.slug, brands);
+            if (!it) continue;
+            groupSeen.add(it.id);
+            seen.add(it.id);
+            if (!items.has(it.id)) items.set(it.id, it);
+          }
+          if (groupSeen.size >= Math.min(groupTotal, page.meta?.total_record_count ?? groupTotal)) break;
+        }
+      }
+      const gap = seen.size < expected ? ` (${expected - seen.size} not reached)` : "";
+      log(`1mg          ${cat.path.split("/").pop()?.padEnd(24)} ${seen.size}/${expected}${gap}`);
       await sleep(DELAY_MS);
     } catch (e) {
       errors.push(`onemg${cat.path}: ${(e as Error).message}`);

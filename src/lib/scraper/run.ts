@@ -11,7 +11,7 @@ import {
 import { collections } from "../db";
 import type { Offer, Product } from "../types";
 import { buildLines } from "./lines";
-import { findLine, findVariant, flavourVocabulary, sizeOf, splitTitle, tokens } from "./match";
+import { findLine, findVariant, flavourVocabulary, sizeOf, splitTitle, stripBrand, tokens } from "./match";
 import { fetchOneMg, type OneMgItem } from "./onemg";
 import { parseGrams, parseUnits } from "./parse";
 import {
@@ -87,7 +87,7 @@ function baseProduct(v: RawVariant, category: CategorySlug, now: Date, brand?: B
   // MuscleBlaze's catalogue includes its sub-brands (e.g. bGREEN): keep their own name.
   const b = brand ?? brandByHkName(v.brName);
   const label = b?.label ?? v.brName;
-  const product = v.spName ? v.spName.replace(b?.prefix ?? /^$/, "").trim() : head.replace(b?.prefix ?? /^$/, "").trim();
+  const product = b ? stripBrand(v.spName || head, b.prefix, b.label) : (v.spName || head).trim();
   const baseName = `${label} ${product}`.trim();
   const ln = lineName(baseName);
   return {
@@ -344,7 +344,7 @@ export async function runScrape(log: (m: string) => void = () => {}): Promise<Sc
         // Same product, same pack, wildly different price? Probably a multi-pack or
         // a different product with a similar name: don't put it side by side.
         const known = v ? Math.min(...v.offers.map((o) => o.price)) : 0;
-        const plausible = v && Math.abs(it.price - known) / known <= 0.35;
+        const plausible = v && Math.abs(it.price - known) / known <= 0.25;
         if (v && plausible && !v.offers.some((o) => o.source === "onemg")) {
           v.offers.push(oneMgOffer(it, now));
           matchedOneMg++;
