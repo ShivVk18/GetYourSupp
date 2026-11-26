@@ -1,9 +1,11 @@
 # Get Your Protein
 
-Find the cheapest well-rated MuscleBlaze protein and supplements. The app scrapes **MuscleBlaze.com** and **HealthKart**, matches the same product across both stores, and ranks everything by a value score: half price per kg (or per tablet), half rating.
+Find the cheapest well-rated protein and supplements from 16 popular brands. The app reads **MuscleBlaze.com**, **HealthKart** and **Tata 1mg**, matches the same product across stores, and ranks everything by a value score: half price (per kg of protein where known), half rating.
+
+Brands: MuscleBlaze, Optimum Nutrition, Myprotein, Avvatar, AS-IT-IS Nutrition, Nakpro, Dymatize, GNC, MuscleTech, Labrada, Ultimate Nutrition, Nutrabay, TrueBasics, The Whole Truth, Fast&Up, Wellcore. Add one in `BRANDS` in `src/lib/categories.ts`.
 
 - `/`: landing page with live price comparisons
-- `/dashboard`: one row per product (all sizes and flavours inside), filterable by category, store, rating, price and third-party testing; sortable by value, price per kg of protein, ₹/kg, price or rating
+- `/dashboard`: one row per product (all sizes and flavours inside), filterable by category, brand, store, rating, price and third-party testing; sortable by value, price per kg of protein, ₹/kg, price or rating
 - `/product/[slug]`: one page per product with every size and flavour, both stores' prices, certifications and the brand's key points
 
 Built with Next.js 16, Tailwind CSS v4, shadcn/ui and MongoDB.
@@ -13,11 +15,11 @@ Built with Next.js 16, Tailwind CSS v4, shadcn/ui and MongoDB.
 ```bash
 brew services start mongodb-community   # or any MongoDB; set MONGODB_URI to point elsewhere
 npm install
-npm run scrape                           # ~30 s, fills the database
+npm run scrape                           # ~4 min, fills the database
 npm run dev                              # http://localhost:3000
 ```
 
-Use the **Refresh prices** button on the dashboard (or `POST /api/scrape`) to re-scrape at any time.
+Use the **Refresh prices** button on the dashboard (or `POST /api/scrape`) to re-scrape at any time. It runs in the background; the dashboard shows each step until it finishes.
 
 | Env var       | Default                     |
 | ------------- | --------------------------- |
@@ -31,9 +33,13 @@ MuscleBlaze and HealthKart run on the same commerce backend. Their own web pages
 | Store       | Endpoint                                          | Store id |
 | ----------- | ------------------------------------------------- | -------- |
 | MuscleBlaze | `/api/catalog/results/<category navKey>?pageNo&perPage` | `st=9`   |
-| HealthKart  | `/api/search/v2/results?txtQ=muscleblaze&pageNo&perPage` | `st=1`   |
+| HealthKart  | `/api/search/v2/results?txtQ=<brand>&pageNo&perPage` | `st=1`   |
 
-Both stores tag each variant with the same SKU code (`oldVarId`, e.g. `NUT1369-77`), so a product is matched across stores exactly, not by fuzzy name matching. Requests are sequential with a 400 ms pause; both sites' `robots.txt` allow crawling.
+Both stores tag each variant with the same SKU code (`oldVarId`, e.g. `NUT1369-77`), so MuscleBlaze products match across them exactly. Other brands come from HealthKart and are filed by HealthKart's category names. Requests are sequential with a 400 ms pause; both sites' `robots.txt` allow crawling.
+
+**Tata 1mg** category pages (`/categories/...`, allowed by its robots.txt; `/search` is not used) embed their product grid as JSON. For each category the scraper reads the brand filter's names and counts, then asks for our brands in requests of at most 20 products (`brand=A,B,C`), 1.2 s apart; a brand with more than 20 is read in up to four sort orders. Big whey ranges (Nakpro, MuscleBlaze) can exceed what four orders reach, and the run log says how many were missed.
+
+1mg shares no SKU codes, so a 1mg listing is matched to a known variant only if the brand, pack size (within 3%), product name and flavour agree and the price is within 25%. Unmatched listings join their product line as an extra size or flavour when the name clearly matches, or become their own product. A wrong match would show a wrong price, so the rules err towards not matching.
 
 MongoDB holds three collections:
 
@@ -63,11 +69,13 @@ MongoDB holds three collections:
 | Store         | Status | Why |
 | ------------- | ------ | --- |
 | MuscleBlaze   | Done   | Public JSON API |
-| HealthKart    | Done   | Same API family |
+| HealthKart    | Done   | Same API family, all 16 brands |
+| Tata 1mg      | Done   | Category pages, matched by brand, size, name and flavour |
+| Tata CLiQ     | Nothing to add | Its category sitemaps have no protein or supplement categories, only health devices. |
 | Amazon.in     | Not built | Conditions of Use forbid robots and data mining. Legitimate route: Product Advertising API (Amazon Associates account). |
 | Flipkart      | Not built | Served a CAPTCHA to scripted requests. Legitimate route: Flipkart Affiliate API. |
-| Tata 1mg      | Not built | robots.txt disallows `/search`; served a CAPTCHA to scripted requests. |
-| Tata CLiQ     | Not built | robots.txt disallows `/search/`; brand pages not yet assessed. |
 | Nykaa         | Not built | Its bot protection denies scripted requests outright, even for robots.txt. |
 
-Adding a store means writing a fetcher in `src/lib/scraper/sources.ts` that returns variants with a store, price, MRP, stock flag and URL, plus a way to match them to a SKU (for Amazon/Flipkart, by name + size).
+The scraper respects robots.txt, waits between requests, and doesn't rotate proxies or user agents, solve CAPTCHAs or otherwise get around a site's bot protection.
+
+Adding a store means a fetcher that returns listings with brand, title, size, price, MRP, stock and URL (see `src/lib/scraper/onemg.ts`), then reusing `src/lib/scraper/match.ts` to match them to known products.
