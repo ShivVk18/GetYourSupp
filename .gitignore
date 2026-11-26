@@ -42,3 +42,4 @@ next-env.d.ts
 
 # hallmark render screenshots
 .hallmark/shots/
+!.env.example
