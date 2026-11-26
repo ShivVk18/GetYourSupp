@@ -12,11 +12,25 @@ function mostCommon<T>(xs: T[]): T {
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
 }
 
-/** Sizes are the same pack if they weigh (or count) the same, whatever the label says. */
-function sizeKey(p: Product) {
-  if (p.grams != null) return `g${Math.round(p.grams / 5) * 5}`; // 997 g and 1000 g are one pack
-  if (p.units != null) return `u${p.units}`;
-  return `s${p.size ?? "one"}`;
+/**
+ * Sizes are the same pack if they weigh (within 3%) or count the same, whatever
+ * the label says: "8.8 lb" (3.99 kg) on one store is "4 kg" on another.
+ */
+function groupSizes(vs: Product[]) {
+  const groups: Product[][] = [];
+  const byWeight = vs.filter((v) => v.grams != null).sort((a, b) => a.grams! - b.grams!);
+  for (const v of byWeight) {
+    const last = groups.at(-1);
+    const anchor = last?.[0].grams;
+    if (last && anchor != null && (v.grams! - anchor) / anchor <= 0.03) last.push(v);
+    else groups.push([v]);
+  }
+  const byOther = new Map<string, Product[]>();
+  for (const v of vs.filter((x) => x.grams == null)) {
+    const k = v.units != null ? `u${v.units}` : `s${v.size ?? "one"}`;
+    byOther.set(k, [...(byOther.get(k) ?? []), v]);
+  }
+  return [...groups, ...byOther.values()];
 }
 
 function buildSize(variants: Product[]): LineSize {
@@ -57,14 +71,7 @@ export function buildLines(products: Product[], now: Date): ProductLine[] {
   return [...groups.entries()].map(([slug, vs]) => {
     const lead = [...vs].sort((a, b) => b.reviews - a.reviews || Number(b.inStock) - Number(a.inStock))[0];
 
-    const bySize = new Map<string, Product[]>();
-    for (const v of vs) {
-      const k = sizeKey(v);
-      const g = bySize.get(k);
-      if (g) g.push(v);
-      else bySize.set(k, [v]);
-    }
-    const sizes = [...bySize.values()]
+    const sizes = groupSizes(vs)
       .map(buildSize)
       .sort((a, b) => (a.grams ?? a.units ?? 0) - (b.grams ?? b.units ?? 0));
     const liveSizes = sizes.filter((s) => s.inStock);
