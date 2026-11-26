@@ -1,10 +1,11 @@
 import { ChevronDownIcon } from "lucide-react";
-import { SOURCES, type SourceId } from "@/lib/categories";
+import { SOURCE_IDS, SOURCES, type SourceId } from "@/lib/categories";
 import { inr, inrUnit } from "@/lib/format";
 import type { LineSize, Offer, ProductLine } from "@/lib/types";
 
-const STORE_IDS = Object.keys(SOURCES) as SourceId[];
-const GRID = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_8rem_8rem_3.5rem_1.5rem]";
+const STORE_IDS: SourceId[] = SOURCE_IDS;
+// size | unit price | one column per store (3) | value | chevron
+const GRID = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_7rem_7rem_3.5rem_1.5rem]";
 
 /** Cheapest in-stock offer at a store for this size, across its flavours. */
 function storeBest(size: LineSize, source: SourceId) {

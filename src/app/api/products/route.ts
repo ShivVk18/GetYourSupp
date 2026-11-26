@@ -1,6 +1,6 @@
 import { connection, type NextRequest } from "next/server";
 import type { Document, Filter } from "mongodb";
-import { CATEGORIES } from "@/lib/categories";
+import { BRANDS, CATEGORIES, SOURCE_IDS, type SourceId } from "@/lib/categories";
 import { collections } from "@/lib/db";
 import type { ProductLine } from "@/lib/types";
 
@@ -14,13 +14,14 @@ const SORTS: Record<string, Document> = {
 
 /**
  * GET /api/products — one row per product (all sizes and flavours inside).
- *   category, q, source, minRating, maxPrice, certified=1, inStock=1 (default),
+ *   category, brand, q, source, minRating, maxPrice, certified=1, inStock=1 (default),
  *   sort=value|protein|unit|price|rating, page, limit
  */
 export async function GET(req: NextRequest) {
   await connection();
   const sp = req.nextUrl.searchParams;
   const category = sp.get("category");
+  const brand = sp.get("brand");
   const q = sp.get("q")?.trim();
   const source = sp.get("source");
   const minRating = Number(sp.get("minRating") ?? 0);
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
 
   const base: Filter<ProductLine> = {};
   if (inStock) base.inStock = true;
-  if (source === "muscleblaze" || source === "healthkart") base.sources = source;
+  if (source && SOURCE_IDS.includes(source as SourceId)) base.sources = source as SourceId;
   if (minRating > 0) base.rating = { $gte: minRating };
   if (maxPrice > 0) base.minPrice = { $lte: maxPrice };
   if (certified) base["certifications.0"] = { $exists: true };
@@ -41,7 +42,9 @@ export async function GET(req: NextRequest) {
     const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     base.$or = [{ name: rx }, { subCategory: rx }, { "sizes.variants.flavour": rx }];
   }
-  const match = { ...base, ...(category && category !== "all" && { category }) };
+  const byCategory = category && category !== "all" ? { category } : {};
+  const byBrand = brand && brand !== "all" ? { brandId: brand } : {};
+  const match = { ...base, ...byCategory, ...byBrand };
 
   const { lines, runs } = await collections();
   const [res] = await lines
@@ -73,8 +76,13 @@ export async function GET(req: NextRequest) {
     ])
     .toArray();
 
-  const counts = await lines.aggregate([{ $match: base }, { $group: { _id: "$category", n: { $sum: 1 } } }]).toArray();
+  // Counts for each facet respect every other active filter.
+  const [counts, brandCounts] = await Promise.all([
+    lines.aggregate([{ $match: { ...base, ...byBrand } }, { $group: { _id: "$category", n: { $sum: 1 } } }]).toArray(),
+    lines.aggregate([{ $match: { ...base, ...byCategory } }, { $group: { _id: "$brandId", n: { $sum: 1 } } }]).toArray(),
+  ]);
   const countMap = Object.fromEntries(counts.map((c) => [c._id, c.n]));
+  const brandMap = Object.fromEntries(brandCounts.map((c) => [c._id, c.n]));
   const lastRun = await runs.find({ status: { $ne: "running" } }).sort({ startedAt: -1 }).limit(1).next();
 
   return Response.json({
@@ -84,6 +92,7 @@ export async function GET(req: NextRequest) {
     limit,
     priceRange: res.stats[0] ? { min: res.stats[0].min, max: res.stats[0].max } : null,
     categories: CATEGORIES.map((c) => ({ slug: c.slug, label: c.label, count: countMap[c.slug] ?? 0 })),
+    brands: BRANDS.map((b) => ({ id: b.id, label: b.label, count: brandMap[b.id] ?? 0 })),
     lastUpdated: lastRun?.finishedAt ?? null,
   });
 }

@@ -5,8 +5,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   images: {
-    // product photos come from HealthKart's CDN (img1..img10.hkrtcdn.com)
-    remotePatterns: [{ protocol: "https", hostname: "**.hkrtcdn.com" }],
+    // product photos: HealthKart's CDN (img1..img10.hkrtcdn.com) and Tata 1mg's
+    remotePatterns: [
+      { protocol: "https", hostname: "**.hkrtcdn.com" },
+      { protocol: "https", hostname: "onemg.gumlet.io" },
+    ],
   },
   turbopack: {
     rules: {

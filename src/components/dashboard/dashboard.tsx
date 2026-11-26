@@ -20,6 +20,7 @@ interface ApiResponse {
   limit: number;
   priceRange: { min: number; max: number } | null;
   categories: { slug: string; label: string; count: number }[];
+  brands: { id: string; label: string; count: number }[];
   lastUpdated: string | null;
 }
 
@@ -31,7 +32,14 @@ const SORTS = {
   rating: "Top rated",
 } as const;
 
-const STORES = { all: "Both", muscleblaze: "MuscleBlaze", healthkart: "HealthKart" } as const;
+interface ScrapeRunView {
+  status: "running" | "ok" | "error";
+  step?: string;
+  counts?: Record<string, number>;
+  errors?: string[];
+}
+
+const STORES = { all: "All stores", muscleblaze: "MuscleBlaze", healthkart: "HealthKart", onemg: "Tata 1mg" } as const;
 const RATINGS = { "0": "Any", "4": "4+", "4.5": "4.5+" } as const;
 const LIMIT = 40;
 
@@ -42,6 +50,7 @@ function useFilters() {
   const pathname = usePathname();
   const f = {
     category: sp.get("category") ?? "all",
+    brand: sp.get("brand") ?? "all",
     q: sp.get("q") ?? "",
     sort: (sp.get("sort") ?? "value") as keyof typeof SORTS,
     source: (sp.get("source") ?? "all") as keyof typeof STORES,
@@ -59,6 +68,7 @@ function useFilters() {
         const isDefault =
           s === "" ||
           (k === "category" && s === "all") ||
+          (k === "brand" && s === "all") ||
           (k === "sort" && s === "value") ||
           (k === "source" && s === "all") ||
           (k === "minRating" && s === "0") ||
@@ -118,27 +128,64 @@ export function Dashboard() {
     return () => ctrl.abort();
   }, [query, reload]);
 
-  async function refreshPrices() {
+  // A scrape runs in the background for a few minutes; follow it until it ends.
+  const followRun = useCallback(async () => {
     setRefreshing(true);
-    const id = toast.loading("Fetching today's prices from MuscleBlaze and HealthKart, about 30 seconds");
+    const id = "scrape";
+    toast.loading("Reading MuscleBlaze, HealthKart and Tata 1mg. This takes about 3 minutes.", { id });
     try {
-      const r = await fetch("/api/scrape", { method: "POST" });
-      const body = await r.json();
-      if (!r.ok) throw new Error(body.error ?? `The server answered ${r.status}`);
-      toast.success(`Updated ${count(body.products)} products, ${count(body.matchedOnBoth)} on both stores`, { id });
-      setReload((n) => n + 1);
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const r = await fetch("/api/scrape", { cache: "no-store" });
+        const { lastRun } = (await r.json()) as { lastRun: ScrapeRunView | null };
+        if (!lastRun) throw new Error("No run found");
+        if (lastRun.status === "running") {
+          toast.loading(`Refreshing prices: ${lastRun.step ?? "starting"}`, { id });
+          continue;
+        }
+        if (lastRun.status === "error") throw new Error(lastRun.errors?.at(-1) ?? "the scrape failed");
+        const c = lastRun.counts ?? {};
+        toast.success(`Updated ${count(c.lines ?? 0)} products (${count(c.products ?? 0)} sizes and flavours)`, { id });
+        setReload((n) => n + 1);
+        return;
+      }
     } catch (e) {
       toast.error(`Couldn't refresh prices: ${(e as Error).message}`, { id });
     } finally {
       setRefreshing(false);
     }
+  }, []);
+
+  async function refreshPrices() {
+    const r = await fetch("/api/scrape", { method: "POST" });
+    if (r.status !== 202 && r.status !== 409) {
+      toast.error(`Couldn't start a refresh: the server answered ${r.status}`);
+      return;
+    }
+    void followRun(); // 409: one is already running, so follow that one
   }
+
+  // Opened the page while a scrape is running? Show it.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/scrape", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(({ lastRun }: { lastRun: ScrapeRunView | null }) => {
+        if (!cancelled && lastRun?.status === "running") void followRun();
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [followRun]);
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / LIMIT)) : 1;
   const filtersActive =
-    f.q || f.source !== "all" || f.minRating !== "0" || f.maxPrice || !f.inStock || f.certified || f.category !== "all";
+    f.q || f.source !== "all" || f.minRating !== "0" || f.maxPrice || !f.inStock || f.certified || f.category !== "all" || f.brand !== "all";
   const allCount = data?.categories.reduce((s, c) => s + c.count, 0) ?? 0;
-  const activeLabel = data?.categories.find((c) => c.slug === f.category)?.label ?? "All products";
+  const categoryLabel = data?.categories.find((c) => c.slug === f.category)?.label;
+  const brandLabel = data?.brands.find((b) => b.id === f.brand)?.label;
+  const activeLabel = [brandLabel, categoryLabel ?? (brandLabel ? "products" : "All products")].filter(Boolean).join(" ");
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -190,13 +237,42 @@ export function Dashboard() {
               </ul>
             </nav>
 
-            <FilterGroup label="Store">
-              <Groove
-                options={STORES}
-                value={f.source}
-                onChange={(v) => set({ source: v })}
-                label="Store"
-              />
+            <FilterGroup label="Brand">
+              <Select
+                items={{ all: "All brands", ...Object.fromEntries((data?.brands ?? []).map((b) => [b.id, b.label])) }}
+                value={f.brand}
+                onValueChange={(v) => v && set({ brand: v })}
+              >
+                <SelectTrigger className="h-9 w-full" aria-label="Brand">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All brands</SelectItem>
+                  {(data?.brands ?? []).map((b) => (
+                    <SelectItem key={b.id} value={b.id} disabled={b.count === 0}>
+                      <span className="flex w-full justify-between gap-4">
+                        {b.label}
+                        <span className="fig text-xs text-muted-foreground">{b.count}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FilterGroup>
+
+            <FilterGroup label="Sold at">
+              <Select items={STORES} value={f.source} onValueChange={(v) => v && set({ source: v })}>
+                <SelectTrigger className="h-9 w-full" aria-label="Sold at">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(STORES).map(([k, label]) => (
+                    <SelectItem key={k} value={k}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </FilterGroup>
 
             <FilterGroup label="Minimum rating">
@@ -242,7 +318,7 @@ export function Dashboard() {
                 className="h-9 justify-start px-2.5"
                 onClick={() => {
                   setSearch("");
-                  set({ category: "all", q: "", source: "all", minRating: "0", maxPrice: "", inStock: true, certified: "" });
+                  set({ category: "all", brand: "all", q: "", source: "all", minRating: "0", maxPrice: "", inStock: true, certified: "" });
                 }}
               >
                 Clear filters
@@ -327,7 +403,7 @@ export function Dashboard() {
                     variant="outline"
                     onClick={() => {
                       setSearch("");
-                      set({ q: "", source: "all", minRating: "0", maxPrice: "", inStock: true, certified: "" });
+                      set({ brand: "all", q: "", source: "all", minRating: "0", maxPrice: "", inStock: true, certified: "" });
                     }}
                   >
                     Clear filters

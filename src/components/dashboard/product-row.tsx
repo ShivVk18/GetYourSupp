@@ -29,6 +29,7 @@ export function ProductRow({ l }: { l: ApiLine }) {
         </div>
 
         <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">{l.brand}</p>
           <p className="truncate font-medium">{shortName(l.name)}</p>
           <p className="truncate text-sm text-muted-foreground">
             {l.sizes.length === 1 ? l.sizes[0].size : `${l.sizes.length} sizes, ${l.sizes[0].size} to ${l.sizes.at(-1)!.size}`}

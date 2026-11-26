@@ -3,9 +3,12 @@ import { CATEGORIES } from "./categories";
 import { collections } from "./db";
 import type { Product } from "./types";
 
-/** Both stores list it, both have it in stock, and the prices differ. */
+/**
+ * MuscleBlaze and HealthKart both list it (same SKU, an exact like-for-like) and
+ * nothing is out of stock. Their offers are always stored first and second.
+ */
 const BOTH_IN_STOCK = {
-  "offers.1": { $exists: true },
+  "offers.source": { $all: ["muscleblaze", "healthkart"] },
   offers: { $not: { $elemMatch: { inStock: false } } },
 };
 

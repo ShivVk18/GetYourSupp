@@ -1,10 +1,13 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { collections } from "@/lib/db";
 import { runScrape } from "@/lib/scraper/run";
 
-export const maxDuration = 300;
+// A full run reads three stores and takes a few minutes.
+export const maxDuration = 600;
 
-/** GET /api/scrape — status of the latest scrape run. */
+const STALE_MS = 15 * 60_000; // a "running" run older than this crashed
+
+/** GET /api/scrape — the latest run: status, current step, counts. Poll this while a run is going. */
 export async function GET() {
   await connection();
   const { runs } = await collections();
@@ -12,21 +15,18 @@ export async function GET() {
   return Response.json({ lastRun: last });
 }
 
-/** POST /api/scrape — scrape MuscleBlaze + HealthKart now (~30s). */
+/** POST /api/scrape — start a scrape in the background (202), unless one is already running (409). */
 export async function POST() {
   await connection();
   const { runs } = await collections();
   const running = await runs.findOne({
     status: "running",
-    startedAt: { $gt: new Date(Date.now() - 10 * 60_000) },
+    startedAt: { $gt: new Date(Date.now() - STALE_MS) },
   });
   if (running) {
-    return Response.json({ error: "A scrape is already running" }, { status: 409 });
+    return Response.json({ error: "A scrape is already running", lastRun: running }, { status: 409 });
   }
-  try {
-    const result = await runScrape();
-    return Response.json(result);
-  } catch (e) {
-    return Response.json({ error: (e as Error).message }, { status: 500 });
-  }
+  // runScrape records its own progress and any failure on the run document.
+  after(() => runScrape().catch((e) => console.error("scrape failed", e)));
+  return Response.json({ started: true }, { status: 202 });
 }

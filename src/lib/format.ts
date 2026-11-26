@@ -1,3 +1,5 @@
+import { BRANDS } from "./categories";
+
 const inrFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 const inrFmt2 = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
@@ -25,8 +27,11 @@ export function timeAgo(d: Date | string | null) {
   return `${Math.round(s / 86400)} days ago`;
 }
 
-/** "MuscleBlaze Biozyme Performance Whey" -> "Biozyme Performance Whey" */
-export const shortName = (s: string) => s.replace(/^MuscleBlaze\s+/i, "");
+/** "MuscleBlaze Biozyme Performance Whey" -> "Biozyme Performance Whey"; same for every tracked brand. */
+export const shortName = (s: string) => {
+  const b = BRANDS.find((x) => s.toLowerCase().startsWith(`${x.label.toLowerCase()} `));
+  return b ? s.slice(b.label.length + 1) : s;
+};
 
 /** Best price per kg of protein, else per kg, else per unit. */
 export function bestUnit(l: { bestPricePerKgProtein: number | null; bestPricePerKg: number | null; bestPricePerUnit: number | null }) {

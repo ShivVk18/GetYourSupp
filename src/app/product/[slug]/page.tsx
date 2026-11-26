@@ -103,7 +103,8 @@ async function ProductView({ params }: { params: Promise<{ slug: string }> }) {
       <section className="mt-16" aria-labelledby="sizes">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 id="sizes" className="text-2xl">
-            {l.sizes.length} {l.sizes.length === 1 ? "size" : "sizes"}, both stores
+            {l.sizes.length} {l.sizes.length === 1 ? "size" : "sizes"} across {l.sources.length}{" "}
+            {l.sources.length === 1 ? "store" : "stores"}
           </h2>
           <p className="text-sm text-muted-foreground">Open a size to see every flavour.</p>
         </div>
