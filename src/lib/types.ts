@@ -1,4 +1,4 @@
-import type { CategorySlug, SourceId } from "./categories";
+import type { BrandId, CategorySlug, SourceId } from "./categories";
 
 export interface Offer {
   source: SourceId;
@@ -22,12 +22,13 @@ export interface Certification {
 
 /** One sellable variant: a product in one size and one flavour. */
 export interface Product {
-  _id: string; // shared SKU code (oldVarId), identical on MuscleBlaze & HealthKart
+  _id: string; // shared SKU code (oldVarId) on MuscleBlaze & HealthKart; "1mg-<id>" for 1mg-only listings
   line: string; // slug of the product line it belongs to
   lineName: string;
   name: string;
   baseName: string;
-  brand: string;
+  brand: string; // display name, e.g. "Optimum Nutrition"
+  brandId: BrandId;
   category: CategorySlug;
   subCategory: string;
   image: string | null;
@@ -83,6 +84,7 @@ export interface ProductLine {
   _id: string; // slug
   name: string;
   brand: string;
+  brandId: BrandId;
   category: CategorySlug;
   subCategory: string;
   image: string | null;
@@ -112,6 +114,7 @@ export interface ScrapeRun {
   startedAt: Date;
   finishedAt?: Date;
   status: "running" | "ok" | "error";
+  step?: string; // what the running scrape is doing now
   counts?: Record<string, number>;
   errors?: string[];
 }

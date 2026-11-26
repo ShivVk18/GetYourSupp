@@ -1,27 +1,31 @@
 "use client";
 
 import { useState } from "react";
-import { SOURCES, type SourceId } from "@/lib/categories";
+import { SOURCES } from "@/lib/categories";
 import { inr, shortName } from "@/lib/format";
+
+/** The two stores that share SKU codes, so every row is an exact like-for-like. */
+type Store = "muscleblaze" | "healthkart";
+const STORES: Store[] = ["muscleblaze", "healthkart"];
 
 export interface SwitcherRow {
   sku: string;
   name: string;
   size: string | null;
-  prices: Record<SourceId, number>;
+  prices: Record<Store, number>;
 }
 
 /** The same list, as each store prices it. The groove picks the store. */
 export function StoreSwitcher({ rows }: { rows: SwitcherRow[] }) {
-  const [store, setStore] = useState<SourceId>("muscleblaze");
-  const other: SourceId = store === "muscleblaze" ? "healthkart" : "muscleblaze";
+  const [store, setStore] = useState<Store>("muscleblaze");
+  const other: Store = store === "muscleblaze" ? "healthkart" : "muscleblaze";
 
   return (
     <div className="stock p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground">Prices as listed on</p>
         <div className="groove" role="group" aria-label="Store">
-          {(Object.keys(SOURCES) as SourceId[]).map((s) => (
+          {STORES.map((s) => (
             <button key={s} type="button" aria-pressed={store === s} onClick={() => setStore(s)}>
               {SOURCES[s].label}
             </button>

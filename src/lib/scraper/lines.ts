@@ -80,6 +80,7 @@ export function buildLines(products: Product[], now: Date): ProductLine[] {
       _id: slug,
       name: lead.lineName,
       brand: lead.brand,
+      brandId: lead.brandId,
       category: mostCommon(vs.map((v) => v.category)) as CategorySlug,
       subCategory: lead.subCategory,
       image: (vs.find((v) => v.inStock && v.image) ?? lead).image,
