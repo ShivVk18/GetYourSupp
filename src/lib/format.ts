@@ -27,3 +27,11 @@ export function timeAgo(d: Date | string | null) {
 
 /** "MuscleBlaze Biozyme Performance Whey" -> "Biozyme Performance Whey" */
 export const shortName = (s: string) => s.replace(/^MuscleBlaze\s+/i, "");
+
+/** Best price per kg of protein, else per kg, else per unit. */
+export function bestUnit(l: { bestPricePerKgProtein: number | null; bestPricePerKg: number | null; bestPricePerUnit: number | null }) {
+  if (l.bestPricePerKgProtein != null) return { value: inrUnit(l.bestPricePerKgProtein), unit: "/kg protein" };
+  if (l.bestPricePerKg != null) return { value: inrUnit(l.bestPricePerKg), unit: "/kg" };
+  if (l.bestPricePerUnit != null) return { value: inrUnit(l.bestPricePerUnit), unit: " each" };
+  return null;
+}
