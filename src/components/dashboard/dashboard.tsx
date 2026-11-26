@@ -79,8 +79,11 @@ export function Dashboard() {
   const { f, set, query } = useFilters();
   const [data, setData] = useState<ApiResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
+  // Loading = the last finished request isn't the one the current URL asks for.
+  const requestKey = `${query}#${reload}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const loading = settledKey !== requestKey;
   const [refreshing, setRefreshing] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [search, setSearch] = useState(f.q);
@@ -94,7 +97,6 @@ export function Dashboard() {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setLoading(true);
     const params = new URLSearchParams(query);
     params.set("limit", String(LIMIT));
     if (params.get("source") === "all") params.delete("source");
@@ -111,7 +113,7 @@ export function Dashboard() {
         if (e.name !== "AbortError") setError(e.message);
       })
       .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!ctrl.signal.aborted) setSettledKey(`${query}#${reload}`);
       });
     return () => ctrl.abort();
   }, [query, reload]);
