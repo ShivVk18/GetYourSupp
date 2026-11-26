@@ -24,7 +24,7 @@
   --container: 1280px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
 
   --color-paper: oklch(97% 0.006 55); --color-paper-2: oklch(94.5% 0.007 55); --color-paper-3: oklch(91.5% 0.009 55);
-  --color-ink: oklch(21% 0.012 38); --color-ink-2: oklch(29% 0.013 40); --color-muted: oklch(47% 0.013 45);
+  --color-ink: oklch(21% 0.012 38); --color-ink-2: oklch(29% 0.013 40); --color-ink-muted: oklch(47% 0.013 45);
   --color-rule: oklch(87% 0.009 55); --color-rule-2: oklch(81% 0.011 55);
   --color-accent: oklch(74% 0.125 30); --color-accent-ink: oklch(21% 0.012 38); --color-accent-2: oklch(54% 0.165 29); --color-focus: oklch(54% 0.17 30);
   --color-cotton: oklch(98.8% 0.0045 80); --color-desk: oklch(94.3% 0.008 64); --color-print: oklch(23% 0.012 38);
@@ -53,15 +53,15 @@
   --secondary: var(--color-paper-2);
   --secondary-foreground: var(--color-ink);
   --muted: var(--color-paper-2);
-  --muted-foreground: var(--color-muted);
+  --muted-foreground: var(--color-ink-muted);
   --accent: var(--color-paper-3);
   --accent-foreground: var(--color-ink);
   --destructive: var(--color-error);
   --border: var(--color-rule);
-  --input: var(--color-rule-2);
+  --input: var(--color-ink-muted);
   --ring: var(--color-focus);
   --chart-1: var(--color-accent-2);
-  --chart-2: var(--color-muted);
+  --chart-2: var(--color-ink-muted);
   --chart-3: var(--color-ink-2);
   --chart-4: var(--color-rule-2);
   --chart-5: var(--color-board);
@@ -131,7 +131,7 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   html, body { overflow-x: clip; }
-  html { scrollbar-color: var(--color-muted) var(--color-paper); scroll-padding-top: var(--space-3xl); }
+  html { scrollbar-color: var(--color-ink-muted) var(--color-paper); scroll-padding-top: var(--space-3xl); }
   body {
     background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body);
     font-size: var(--text-md); line-height: 1.55; -webkit-font-smoothing: antialiased; caret-color: var(--color-accent-2);
@@ -195,7 +195,7 @@
 }
 .groove button {
   min-height: 40px; padding: 0 var(--space-md); border: 0; border-radius: 9px; background: transparent;
-  color: var(--color-muted); font-weight: 500; cursor: pointer;
+  color: var(--color-ink-muted); font-weight: 500; cursor: pointer;
   transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
 }
 .groove button:hover { color: var(--color-ink); }
