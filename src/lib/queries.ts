@@ -1,6 +1,7 @@
 import "server-only";
 import { CATEGORIES } from "./categories";
 import { collections } from "./db";
+import { shortName } from "./format";
 import type { Product } from "./types";
 
 /**
@@ -70,7 +71,7 @@ export interface CategorySummary {
   slug: string;
   label: string;
   count: number;
-  best: { name: string; unitPrice: number; perKg: boolean; rating: number | null } | null;
+  best: { name: string; brand: string; unitPrice: number; perKg: boolean; rating: number | null } | null;
 }
 
 /** For each category: how many products, and the best-value in-stock pick. */
@@ -93,7 +94,13 @@ export async function categorySummaries(): Promise<CategorySummary[]> {
       count: r?.count ?? 0,
       best: t
         ? {
-            name: t.baseName.replace(/^MuscleBlaze\s+/, ""),
+            // "ATOM NXT Protein - Yeast Protein with DigeZyme" -> "ATOM NXT Protein"
+            name: shortName(t.lineName)
+              .split(/\s+[-–|]\s+|\s+with\s+/i)[0]
+              .split(/\s+/)
+              .slice(0, 4)
+              .join(" "),
+            brand: t.brand,
             unitPrice: t.pricePerKg ?? t.pricePerUnit ?? t.bestPrice,
             perKg: t.pricePerKg != null,
             rating: t.rating,

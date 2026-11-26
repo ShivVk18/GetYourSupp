@@ -175,7 +175,8 @@ async function ProductView({ params }: { params: Promise<{ slug: string }> }) {
                     <div className="relative mx-auto size-24">
                       {a.image && <Image src={a.image} alt="" fill sizes="96px" className="object-contain" />}
                     </div>
-                    <p className="mt-3 font-medium leading-snug">{shortName(a.name)}</p>
+                    <p className="mt-3 text-xs text-muted-foreground">{a.brand}</p>
+                    <p className="font-medium leading-snug">{shortName(a.name)}</p>
                     <p className="fig mt-auto pt-2 text-sm">
                       from {inr(a.minPrice)}
                       {u && (

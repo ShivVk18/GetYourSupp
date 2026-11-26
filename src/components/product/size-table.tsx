@@ -3,9 +3,13 @@ import { SOURCE_IDS, SOURCES, type SourceId } from "@/lib/categories";
 import { inr, inrUnit } from "@/lib/format";
 import type { LineSize, Offer, ProductLine } from "@/lib/types";
 
-const STORE_IDS: SourceId[] = SOURCE_IDS;
-// size | unit price | one column per store (3) | value | chevron
-const GRID = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_7rem_7rem_3.5rem_1.5rem]";
+// size | unit price | one column per store that sells this product | value | chevron
+// (whole class names, so Tailwind can see them)
+const GRIDS: Record<number, string> = {
+  1: "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_8rem_3.5rem_1.5rem]",
+  2: "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_8rem_8rem_3.5rem_1.5rem]",
+  3: "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_7rem_7rem_3.5rem_1.5rem]",
+};
 
 /** Cheapest in-stock offer at a store for this size, across its flavours. */
 function storeBest(size: LineSize, source: SourceId) {
@@ -48,6 +52,8 @@ function PriceCell({ offer, cheapest }: { offer: Offer | null; cheapest: boolean
 }
 
 export function SizeTable({ line }: { line: ProductLine }) {
+  const STORE_IDS: SourceId[] = SOURCE_IDS.filter((id) => line.sources.includes(id));
+  const GRID = GRIDS[STORE_IDS.length] ?? GRIDS[3];
   return (
     <div className="stock mt-6 overflow-hidden">
       <div className={`hidden gap-x-4 border-b border-rule px-4 py-2.5 text-sm text-muted-foreground md:grid ${GRID}`}>

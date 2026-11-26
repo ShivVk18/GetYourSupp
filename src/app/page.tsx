@@ -24,7 +24,7 @@ export default function Home() {
           <div>
             <h1 className="max-w-[12ch] text-[length:var(--text-display)]">Pay less for the same tub.</h1>
             <p className="mt-6 max-w-[38ch] text-[length:var(--text-lead)] leading-snug text-muted-foreground">
-              We check MuscleBlaze and HealthKart so you get the lowest price.
+              We compare 16 brands across MuscleBlaze, HealthKart and Tata 1mg.
             </p>
             <div className="mt-10 flex flex-wrap gap-3">
               <Link href="/dashboard" className="btn btn--ink">
@@ -208,19 +208,18 @@ async function WhereToBuy() {
           <p className="fig mt-8 text-[clamp(5rem,12vw,10rem)] leading-[0.85] tracking-[-0.05em]">
             {count(s.same)}
             <span className="ml-3 text-[length:var(--text-title)] tracking-normal text-board-type/70">
-              of {count(s.matched)} same price
+              of {count(s.matched)} same price on MuscleBlaze and HealthKart
             </span>
           </p>
           <p className="mt-8 max-w-[48ch] text-[length:var(--text-lead)] text-board-type/80">
-            When they differ, {winner} is cheaper more often: {count(Math.max(s.healthkartCheaper, s.muscleblazeCheaper))} times
-            against {count(Math.min(s.healthkartCheaper, s.muscleblazeCheaper))}, by up to {inr(s.biggestSaving)}. Check
-            both before you buy.
+            Same product codes, so like for like. When they differ, {winner} is cheaper more often: {count(Math.max(s.healthkartCheaper, s.muscleblazeCheaper))} times
+            against {count(Math.min(s.healthkartCheaper, s.muscleblazeCheaper))}, by up to {inr(s.biggestSaving)}.
           </p>
         </div>
         <div className="stock p-7">
-          <h3 className="text-xl">Every product, both prices</h3>
+          <h3 className="text-xl">Every product, every store</h3>
           <p className="mt-2 text-sm text-muted-foreground">
-            {count(s.products)} products across {CATEGORIES.length} shelves. Updated {timeAgo(s.lastUpdated)}.
+            {count(s.products)} packs, Tata 1mg included. Updated {timeAgo(s.lastUpdated)}.
           </p>
           <Link href="/dashboard" className="btn btn--ink mt-6 w-full">
             Open the dashboard
