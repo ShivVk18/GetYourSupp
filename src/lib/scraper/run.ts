@@ -117,15 +117,26 @@ function scoreCategory(items: Product[]) {
     : 4;
   const M = 50; // prior weight, in reviews
 
+  // ₹/kg and ₹/tablet aren't comparable, so rank each measure separately.
+  const measure = (p: Product) => (p.pricePerKg != null ? "kg" : p.pricePerUnit != null ? "unit" : "pack");
   const metric = (p: Product) => p.pricePerKg ?? p.pricePerUnit ?? p.bestPrice;
-  const sorted = [...items].sort((a, b) => metric(a) - metric(b));
-  const rank = new Map(sorted.map((p, i) => [p._id, i]));
+  // Rank against in-stock peers only (you can't buy the out-of-stock ones),
+  // and pull small groups toward the middle so 2 items don't score 0 and 1.
+  const cheapness = (p: Product) => {
+    const peers = items.filter((o) => o.inStock && measure(o) === measure(p) && o._id !== p._id);
+    if (!peers.length) return 0.5;
+    const raw = peers.filter((o) => metric(o) >= metric(p)).length / peers.length;
+    const confidence = Math.min(1, peers.length / 5);
+    return 0.5 + (raw - 0.5) * confidence;
+  };
+  // Unrated products shouldn't borrow the category average.
+  const prior = Math.min(meanRating, 4);
 
   for (const p of items) {
-    const cheapness = items.length > 1 ? 1 - rank.get(p._id)! / (items.length - 1) : 1;
-    const bayes = ((p.rating ?? meanRating) * p.reviews + meanRating * M) / (p.reviews + M);
+    const cheap = cheapness(p);
+    const bayes = ((p.rating ?? prior) * p.reviews + prior * M) / (p.reviews + M);
     const quality = Math.min(1, Math.max(0, (bayes - 3) / 2));
-    p.valueScore = Math.round(100 * (0.5 * cheapness + 0.5 * quality));
+    p.valueScore = Math.round(100 * (0.5 * cheap + 0.5 * quality));
   }
 }
 
