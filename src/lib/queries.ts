@@ -125,3 +125,17 @@ export async function topValue(category: string) {
   const { products } = await collections();
   return products.findOne({ category, inStock: true } as never, { sort: { valueScore: -1, reviews: -1 } });
 }
+
+/** One product line, plus up to four alternatives from the same shelf. */
+export async function getLine(slug: string) {
+  const { lines } = await collections();
+  const line = await lines.findOne({ _id: slug });
+  if (!line) return null;
+  const alternatives = await lines
+    .find(
+      { category: line.category, inStock: true, _id: { $ne: slug } },
+      { sort: { valueScore: -1 }, limit: 4, projection: { highlights: 0, "sizes.variants": 0 } },
+    )
+    .toArray();
+  return { line, alternatives };
+}
