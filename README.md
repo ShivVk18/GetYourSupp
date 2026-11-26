@@ -79,3 +79,4 @@ MongoDB holds three collections:
 The scraper respects robots.txt, waits between requests, and doesn't rotate proxies or user agents, solve CAPTCHAs or otherwise get around a site's bot protection.
 
 Adding a store means a fetcher that returns listings with brand, title, size, price, MRP, stock and URL (see `src/lib/scraper/onemg.ts`), then reusing `src/lib/scraper/match.ts` to match them to known products.
+# GetYourSupp
