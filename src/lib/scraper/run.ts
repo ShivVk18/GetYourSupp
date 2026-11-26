@@ -1,0 +1,247 @@
+import { CATEGORIES, type CategorySlug, type SourceId } from "../categories";
+import { collections } from "../db";
+import type { Offer, Product } from "../types";
+import { parseGrams, parseUnits } from "./parse";
+import {
+  fetchHealthKartBrand,
+  fetchMuscleBlazeCategory,
+  productUrl,
+  type RawVariant,
+} from "./sources";
+
+const IMG_FALLBACK = null;
+
+/** "MuscleBlaze Creatine CreAMP,  640 g  Watermelon Kool Aid " -> size + flavour */
+function splitName(v: RawVariant) {
+  const comma = v.nm.indexOf(",");
+  const head = comma > 0 ? v.nm.slice(0, comma).trim() : v.nm.trim();
+  const tail = comma > 0 ? v.nm.slice(comma + 1) : "";
+  const tokens = tail.split(/\s{2,}|,/).map((t) => t.trim()).filter(Boolean);
+
+  let size: string | null = null;
+  let grams: number | null = null;
+  let units: number | null = null;
+  const rest: string[] = [];
+  for (const t of tokens) {
+    if (!size) {
+      const u = parseUnits(t);
+      const g = u ? null : parseGrams(t);
+      if (u || g) {
+        size = t;
+        units = u;
+        grams = g;
+        continue;
+      }
+    }
+    rest.push(t);
+  }
+  // Fall back to the attribute map (MuscleBlaze compresses these, e.g. "4.4lb").
+  if (!size) {
+    for (const val of Object.values(v.selAttr ?? {})) {
+      const u = parseUnits(val);
+      const g = u ? null : parseGrams(val);
+      if (u || g) {
+        size = val;
+        units = u;
+        grams = g;
+        break;
+      }
+    }
+  }
+  return { head, size, grams, units, flavour: rest.join(" · ") || null };
+}
+
+function toOffer(source: SourceId, v: RawVariant, now: Date): Offer {
+  return {
+    source,
+    price: Number(v.offer_pr),
+    mrp: Number(v.mrp),
+    discount: Math.round(Number(v.discount) || 0),
+    inStock: !v.oos,
+    url: productUrl(source, v),
+    scrapedAt: now,
+  };
+}
+
+function baseProduct(v: RawVariant, category: CategorySlug, now: Date): Product {
+  const { head, size, grams, units, flavour } = splitName(v);
+  return {
+    _id: v.oldVarId,
+    name: v.nm.replace(/\s+/g, " ").trim(),
+    baseName: v.spName ? `${v.brName} ${v.spName}`.trim() : head,
+    brand: v.brName,
+    category,
+    subCategory: v.catName,
+    image: v.m_img?.m_link ?? v.m_img?.o_link ?? IMG_FALLBACK,
+    flavour,
+    size,
+    grams,
+    units,
+    rating: v.rating ? Math.round(Number(v.rating) * 100) / 100 : null,
+    reviews: Number(v.nrvw) || 0,
+    offers: [],
+    bestPrice: 0,
+    bestSource: "muscleblaze",
+    mrp: Number(v.mrp),
+    inStock: false,
+    pricePerKg: null,
+    pricePerUnit: null,
+    valueScore: 0,
+    updatedAt: now,
+  };
+}
+
+function finalize(p: Product) {
+  const live = p.offers.filter((o) => o.inStock);
+  const pool = live.length ? live : p.offers;
+  const best = pool.reduce((a, b) => (b.price < a.price ? b : a));
+  p.bestPrice = best.price;
+  p.bestSource = best.source;
+  p.mrp = Math.max(...p.offers.map((o) => o.mrp));
+  p.inStock = live.length > 0;
+  p.pricePerKg = p.grams ? Math.round((p.bestPrice / p.grams) * 1000) : null;
+  p.pricePerUnit = p.units ? Math.round((p.bestPrice / p.units) * 100) / 100 : null;
+}
+
+/**
+ * Value score, per category: half "how cheap per kg / per unit vs. its peers",
+ * half "how well rated" (Bayesian-averaged so 5★ from 3 reviews doesn't beat
+ * 4.6★ from 20,000).
+ */
+function scoreCategory(items: Product[]) {
+  if (!items.length) return;
+  const rated = items.filter((p) => p.rating && p.reviews);
+  const totalReviews = rated.reduce((s, p) => s + p.reviews, 0);
+  const meanRating = totalReviews
+    ? rated.reduce((s, p) => s + p.rating! * p.reviews, 0) / totalReviews
+    : 4;
+  const M = 50; // prior weight, in reviews
+
+  const metric = (p: Product) => p.pricePerKg ?? p.pricePerUnit ?? p.bestPrice;
+  const sorted = [...items].sort((a, b) => metric(a) - metric(b));
+  const rank = new Map(sorted.map((p, i) => [p._id, i]));
+
+  for (const p of items) {
+    const cheapness = items.length > 1 ? 1 - rank.get(p._id)! / (items.length - 1) : 1;
+    const bayes = ((p.rating ?? meanRating) * p.reviews + meanRating * M) / (p.reviews + M);
+    const quality = Math.min(1, Math.max(0, (bayes - 3) / 2));
+    p.valueScore = Math.round(100 * (0.5 * cheapness + 0.5 * quality));
+  }
+}
+
+export interface ScrapeResult {
+  products: number;
+  bySource: Record<SourceId, number>;
+  byCategory: Record<string, number>;
+  matchedOnBoth: number;
+  errors: string[];
+  ms: number;
+}
+
+export async function runScrape(log: (m: string) => void = () => {}): Promise<ScrapeResult> {
+  const t0 = Date.now();
+  const now = new Date();
+  const { products, runs } = await collections();
+  const run = await runs.insertOne({ startedAt: now, status: "running" });
+  const errors: string[] = [];
+  const bySku = new Map<string, Product>();
+  const bySubCategory = new Map<string, CategorySlug>();
+  const okCategories: CategorySlug[] = [];
+  const bySource: Record<SourceId, number> = { muscleblaze: 0, healthkart: 0 };
+
+  // 1) MuscleBlaze, category by category (gives us clean categorisation).
+  // Broad categories (e.g. "Proteins" also lists protein bars) come first in
+  // CATEGORIES, so walk it backwards: the most specific category claims a SKU.
+  for (const cat of [...CATEGORIES].reverse()) {
+    try {
+      const variants = await fetchMuscleBlazeCategory(cat.navKey);
+      log(`muscleblaze  ${cat.label.padEnd(16)} ${variants.length}`);
+      for (const v of variants) {
+        if (!v.oldVarId || !v.offer_pr) continue;
+        bySubCategory.set(v.catName, bySubCategory.get(v.catName) ?? cat.slug);
+        if (bySku.has(v.oldVarId)) continue; // already filed under an earlier category
+        const p = baseProduct(v, cat.slug, now);
+        p.offers.push(toOffer("muscleblaze", v, now));
+        bySku.set(v.oldVarId, p);
+        bySource.muscleblaze++;
+      }
+      okCategories.push(cat.slug);
+    } catch (e) {
+      errors.push(`muscleblaze/${cat.slug}: ${(e as Error).message}`);
+      log(`muscleblaze  ${cat.label} FAILED: ${(e as Error).message}`);
+    }
+  }
+
+  // 2) HealthKart — same SKUs, sometimes different prices.
+  let matched = 0;
+  try {
+    const variants = await fetchHealthKartBrand();
+    log(`healthkart   MuscleBlaze items  ${variants.length}`);
+    for (const v of variants) {
+      if (!v.oldVarId || !v.offer_pr) continue;
+      const offer = toOffer("healthkart", v, now);
+      const existing = bySku.get(v.oldVarId);
+      if (existing) {
+        if (!existing.offers.some((o) => o.source === "healthkart")) {
+          existing.offers.push(offer);
+          matched++;
+          bySource.healthkart++;
+        }
+      } else {
+        const cat = bySubCategory.get(v.catName);
+        if (!cat) continue; // not a supplement category we track
+        const p = baseProduct(v, cat, now);
+        p.offers.push(offer);
+        bySku.set(v.oldVarId, p);
+        bySource.healthkart++;
+      }
+    }
+  } catch (e) {
+    errors.push(`healthkart: ${(e as Error).message}`);
+    log(`healthkart FAILED: ${(e as Error).message}`);
+  }
+
+  // 3) Derive best price, unit prices, value score.
+  const all = [...bySku.values()];
+  all.forEach(finalize);
+  const byCategory: Record<string, number> = {};
+  for (const cat of CATEGORIES) {
+    const items = all.filter((p) => p.category === cat.slug);
+    byCategory[cat.slug] = items.length;
+    scoreCategory(items);
+  }
+
+  // 4) Save. Remove products that vanished from categories we scraped successfully.
+  if (all.length) {
+    await products.bulkWrite(
+      all.map((p) => ({ replaceOne: { filter: { _id: p._id }, replacement: p, upsert: true } })),
+    );
+  }
+  await products.deleteMany({ updatedAt: { $lt: now }, category: { $in: okCategories } });
+  await products.createIndexes([
+    { key: { category: 1, valueScore: -1 } },
+    { key: { bestPrice: 1 } },
+    { key: { name: "text", baseName: "text" } },
+  ]);
+
+  const result: ScrapeResult = {
+    products: all.length,
+    bySource,
+    byCategory,
+    matchedOnBoth: matched,
+    errors,
+    ms: Date.now() - t0,
+  };
+  await runs.updateOne(
+    { _id: run.insertedId },
+    {
+      $set: {
+        finishedAt: new Date(),
+        status: errors.length && !all.length ? "error" : "ok",
+        counts: { products: all.length, matchedOnBoth: matched, ...bySource },
+        errors,
+      },
+    },
+  );
+  return result;
+}
