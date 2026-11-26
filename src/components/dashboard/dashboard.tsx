@@ -11,10 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { count, inr, timeAgo } from "@/lib/format";
-import { ProductRow, type ApiProduct } from "./product-row";
+import { ProductRow, ROW_GRID, type ApiLine } from "./product-row";
 
 interface ApiResponse {
-  items: ApiProduct[];
+  items: ApiLine[];
   total: number;
   page: number;
   limit: number;
@@ -25,10 +25,10 @@ interface ApiResponse {
 
 const SORTS = {
   value: "Best value",
+  protein: "Cheapest protein per kg",
   unit: "Lowest price per kg",
   price: "Lowest price",
   rating: "Top rated",
-  discount: "Biggest discount",
 } as const;
 
 const STORES = { all: "Both", muscleblaze: "MuscleBlaze", healthkart: "HealthKart" } as const;
@@ -48,7 +48,7 @@ function useFilters() {
     minRating: (sp.get("minRating") ?? "0") as keyof typeof RATINGS,
     maxPrice: sp.get("maxPrice") ?? "",
     inStock: sp.get("inStock") !== "0",
-    group: sp.get("group") !== "0",
+    certified: sp.get("certified") === "1",
     page: Number(sp.get("page") ?? 1),
   };
   const set = useCallback(
@@ -136,7 +136,7 @@ export function Dashboard() {
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / LIMIT)) : 1;
   const filtersActive =
-    f.q || f.source !== "all" || f.minRating !== "0" || f.maxPrice || !f.inStock || f.category !== "all";
+    f.q || f.source !== "all" || f.minRating !== "0" || f.maxPrice || !f.inStock || f.certified || f.category !== "all";
   const allCount = data?.categories.reduce((s, c) => s + c.count, 0) ?? 0;
   const activeLabel = data?.categories.find((c) => c.slug === f.category)?.label ?? "All products";
 
@@ -160,7 +160,7 @@ export function Dashboard() {
 
       <div className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-[minmax(0,1fr)] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         {/* filters */}
-        <aside className="lg:sticky lg:top-20 lg:self-start" aria-label="Filters">
+        <aside className="lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:self-start lg:overflow-y-auto lg:pr-1 lg:pb-4" aria-label="Filters">
           <Button
             variant="outline"
             className="h-9 w-full lg:hidden"
@@ -231,8 +231,8 @@ export function Dashboard() {
                 In stock only
               </label>
               <label className="flex items-center gap-2.5 text-sm">
-                <Checkbox checked={f.group} onCheckedChange={(v) => set({ group: v === true })} />
-                One row per size (cheapest flavour)
+                <Checkbox checked={f.certified} onCheckedChange={(v) => set({ certified: v === true ? "1" : "" })} />
+                Third-party tested only
               </label>
             </div>
 
@@ -242,7 +242,7 @@ export function Dashboard() {
                 className="h-9 justify-start px-2.5"
                 onClick={() => {
                   setSearch("");
-                  set({ category: "all", q: "", source: "all", minRating: "0", maxPrice: "", inStock: true });
+                  set({ category: "all", q: "", source: "all", minRating: "0", maxPrice: "", inStock: true, certified: "" });
                 }}
               >
                 Clear filters
@@ -291,12 +291,12 @@ export function Dashboard() {
           </div>
 
           <section className="stock mt-5 overflow-hidden" aria-busy={loading}>
-            <div className="hidden grid-cols-[56px_minmax(0,1fr)_7rem_8rem_minmax(0,15rem)_3.5rem] gap-x-4 border-b border-rule px-4 py-2.5 text-sm text-muted-foreground md:grid">
+            <div className={`hidden gap-x-4 border-b border-rule px-4 py-2.5 text-sm text-muted-foreground md:grid ${ROW_GRID}`}>
               <span />
               <span>Product</span>
               <span>Rating</span>
-              <span>{f.category === "all" ? "Unit price" : "Per kg or unit"}</span>
-              <span className="px-2">Price by store</span>
+              <span>Best unit price</span>
+              <span>Cheapest pack</span>
               <span className="text-right">Value</span>
             </div>
 
@@ -327,7 +327,7 @@ export function Dashboard() {
                     variant="outline"
                     onClick={() => {
                       setSearch("");
-                      set({ q: "", source: "all", minRating: "0", maxPrice: "", inStock: true });
+                      set({ q: "", source: "all", minRating: "0", maxPrice: "", inStock: true, certified: "" });
                     }}
                   >
                     Clear filters
@@ -336,8 +336,8 @@ export function Dashboard() {
               />
             ) : (
               <ul className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
-                {data.items.map((p) => (
-                  <ProductRow key={p._id} p={p} />
+                {data.items.map((l) => (
+                  <ProductRow key={l._id} l={l} />
                 ))}
               </ul>
             )}
