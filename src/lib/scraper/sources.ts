@@ -30,6 +30,14 @@ export interface RawVariant {
   urlFragment: string;
   navKey: string;
   selAttr?: Record<string, string>;
+  tags?: { tagType?: string; tagLst?: string[] }[];
+  kp1?: string | null;
+  kp2?: string | null;
+  kp3?: string | null;
+  kp4?: string | null;
+  kp5?: string | null;
+  hghAttr?: { dis_nm: string; unt?: string | null; values?: { val?: string }[] }[];
+  grps?: { dis_nm?: string; values?: { dis_nm: string; val?: string }[] }[];
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

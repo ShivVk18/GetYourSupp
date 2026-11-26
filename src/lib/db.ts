@@ -1,5 +1,5 @@
 import { MongoClient, type Db } from "mongodb";
-import type { Product, ScrapeRun } from "./types";
+import type { Product, ProductLine, ScrapeRun } from "./types";
 
 const uri = process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27017";
 const dbName = process.env.MONGODB_DB ?? "getyourprotein";
@@ -20,6 +20,7 @@ export async function collections() {
   const db = await getDb();
   return {
     products: db.collection<Product>("products"),
+    lines: db.collection<ProductLine>("lines"),
     runs: db.collection<ScrapeRun>("scrape_runs"),
   };
 }

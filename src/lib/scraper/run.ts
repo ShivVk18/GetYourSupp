@@ -1,7 +1,15 @@
 import { CATEGORIES, type CategorySlug, type SourceId } from "../categories";
 import { collections } from "../db";
 import type { Offer, Product } from "../types";
+import { buildLines } from "./lines";
 import { parseGrams, parseUnits } from "./parse";
+import {
+  extractCertifications,
+  extractHighlights,
+  extractNutrition,
+  lineName,
+  lineSlug,
+} from "./details";
 import {
   fetchHealthKartBrand,
   fetchMuscleBlazeCategory,
@@ -65,11 +73,19 @@ function toOffer(source: SourceId, v: RawVariant, now: Date): Offer {
 
 function baseProduct(v: RawVariant, category: CategorySlug, now: Date): Product {
   const { head, size, grams, units, flavour } = splitName(v);
+  const baseName = v.spName ? `${v.brName} ${v.spName}`.trim() : head;
+  const ln = lineName(baseName);
   return {
     _id: v.oldVarId,
+    line: lineSlug(ln),
+    lineName: ln,
     name: v.nm.replace(/\s+/g, " ").trim(),
-    baseName: v.spName ? `${v.brName} ${v.spName}`.trim() : head,
+    baseName,
     brand: v.brName,
+    ...extractNutrition(v),
+    certifications: extractCertifications(v),
+    highlights: extractHighlights(v),
+    pricePerKgProtein: null,
     category,
     subCategory: v.catName,
     image: v.m_img?.m_link ?? v.m_img?.o_link ?? IMG_FALLBACK,
@@ -101,6 +117,8 @@ function finalize(p: Product) {
   p.inStock = live.length > 0;
   p.pricePerKg = p.grams ? Math.round((p.bestPrice / p.grams) * 1000) : null;
   p.pricePerUnit = p.units ? Math.round((p.bestPrice / p.units) * 100) / 100 : null;
+  p.pricePerKgProtein =
+    p.pricePerKg != null && p.proteinPct ? Math.round(p.pricePerKg / (p.proteinPct / 100)) : null;
 }
 
 /**
@@ -117,9 +135,12 @@ function scoreCategory(items: Product[]) {
     : 4;
   const M = 50; // prior weight, in reviews
 
-  // ₹/kg and ₹/tablet aren't comparable, so rank each measure separately.
-  const measure = (p: Product) => (p.pricePerKg != null ? "kg" : p.pricePerUnit != null ? "unit" : "pack");
-  const metric = (p: Product) => p.pricePerKg ?? p.pricePerUnit ?? p.bestPrice;
+  // ₹/kg of protein, ₹/kg and ₹/tablet aren't comparable, so rank each measure
+  // separately. Where the listing gives protein %, rank by the price of the
+  // protein itself: a cheap tub that is 60% protein isn't cheap protein.
+  const measure = (p: Product) =>
+    p.pricePerKgProtein != null ? "protein" : p.pricePerKg != null ? "kg" : p.pricePerUnit != null ? "unit" : "pack";
+  const metric = (p: Product) => p.pricePerKgProtein ?? p.pricePerKg ?? p.pricePerUnit ?? p.bestPrice;
   // Rank against in-stock peers only (you can't buy the out-of-stock ones),
   // and pull small groups toward the middle so 2 items don't score 0 and 1.
   const cheapness = (p: Product) => {
@@ -231,9 +252,21 @@ export async function runScrape(log: (m: string) => void = () => {}): Promise<Sc
   await products.deleteMany({ updatedAt: { $lt: now }, category: { $in: okCategories } });
   await products.createIndexes([
     { key: { category: 1, valueScore: -1 } },
+    { key: { line: 1 } },
     { key: { bestPrice: 1 } },
-    { key: { name: "text", baseName: "text" } },
   ]);
+
+  // 5) Group variants into product lines: one entry per product, all sizes inside.
+  const { lines } = await collections();
+  const builtLines = buildLines(all, now);
+  if (builtLines.length) {
+    await lines.bulkWrite(
+      builtLines.map((l) => ({ replaceOne: { filter: { _id: l._id }, replacement: l, upsert: true } })),
+    );
+  }
+  await lines.deleteMany({ updatedAt: { $lt: now }, category: { $in: okCategories } });
+  await lines.createIndexes([{ key: { category: 1, valueScore: -1 } }, { key: { minPrice: 1 } }]);
+  log(`lines        ${builtLines.length} products from ${all.length} variants`);
 
   const result: ScrapeResult = {
     products: all.length,
