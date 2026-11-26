@@ -48,7 +48,7 @@ function splitName(v: RawVariant) {
       }
     }
   }
-  return { head, size, grams, units, flavour: rest.join(" · ") || null };
+  return { head, size, grams, units, flavour: rest.join(", ") || null };
 }
 
 function toOffer(source: SourceId, v: RawVariant, now: Date): Offer {

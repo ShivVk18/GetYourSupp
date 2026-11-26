@@ -1,0 +1,127 @@
+import "server-only";
+import { CATEGORIES } from "./categories";
+import { collections } from "./db";
+import type { Product } from "./types";
+
+/** Both stores list it, both have it in stock, and the prices differ. */
+const BOTH_IN_STOCK = {
+  "offers.1": { $exists: true },
+  offers: { $not: { $elemMatch: { inStock: false } } },
+};
+
+/** The most-reviewed product whose price differs between the two stores. */
+export async function featuredComparison(): Promise<Product | null> {
+  const { products } = await collections();
+  const [p] = await products
+    .aggregate<Product>([
+      { $match: BOTH_IN_STOCK },
+      {
+        $match: {
+          $expr: { $ne: [{ $arrayElemAt: ["$offers.price", 0] }, { $arrayElemAt: ["$offers.price", 1] }] },
+        },
+      },
+      { $sort: { reviews: -1, bestPrice: 1 } },
+      { $limit: 1 },
+    ])
+    .toArray();
+  return p ?? null;
+}
+
+export interface StoreStats {
+  matched: number;
+  same: number;
+  healthkartCheaper: number;
+  muscleblazeCheaper: number;
+  biggestSaving: number;
+  products: number;
+  lastUpdated: Date | null;
+}
+
+export async function storeStats(): Promise<StoreStats> {
+  const { products, runs } = await collections();
+  const both = await products
+    .find(BOTH_IN_STOCK, { projection: { offers: 1 } })
+    .toArray();
+  let same = 0, hk = 0, mb = 0, biggest = 0;
+  for (const p of both) {
+    const m = p.offers.find((o) => o.source === "muscleblaze")!;
+    const h = p.offers.find((o) => o.source === "healthkart")!;
+    if (m.price === h.price) same++;
+    else if (h.price < m.price) hk++;
+    else mb++;
+    biggest = Math.max(biggest, Math.abs(m.price - h.price));
+  }
+  const last = await runs.find({ status: "ok" }).sort({ startedAt: -1 }).limit(1).next();
+  return {
+    matched: both.length,
+    same,
+    healthkartCheaper: hk,
+    muscleblazeCheaper: mb,
+    biggestSaving: biggest,
+    products: await products.countDocuments(),
+    lastUpdated: last?.finishedAt ?? null,
+  };
+}
+
+export interface CategorySummary {
+  slug: string;
+  label: string;
+  count: number;
+  best: { name: string; unitPrice: number; perKg: boolean; rating: number | null } | null;
+}
+
+/** For each category: how many products, and the best-value in-stock pick. */
+export async function categorySummaries(): Promise<CategorySummary[]> {
+  const { products } = await collections();
+  const rows = await products
+    .aggregate<{ _id: string; count: number; top: Product }>([
+      { $match: { inStock: true } },
+      { $sort: { valueScore: -1, bestPrice: 1 } },
+      { $group: { _id: "$category", count: { $sum: 1 }, top: { $first: "$$ROOT" } } },
+    ])
+    .toArray();
+  const byCat = new Map(rows.map((r) => [r._id, r]));
+  return CATEGORIES.map((c) => {
+    const r = byCat.get(c.slug);
+    const t = r?.top;
+    return {
+      slug: c.slug,
+      label: c.label,
+      count: r?.count ?? 0,
+      best: t
+        ? {
+            name: t.baseName.replace(/^MuscleBlaze\s+/, ""),
+            unitPrice: t.pricePerKg ?? t.pricePerUnit ?? t.bestPrice,
+            perKg: t.pricePerKg != null,
+            rating: t.rating,
+          }
+        : null,
+    };
+  });
+}
+
+/** The most-reviewed products whose price differs between the two stores, one per product line. */
+export async function differingPrices(limit = 6) {
+  const { products } = await collections();
+  return products
+    .aggregate<Product>([
+      { $match: BOTH_IN_STOCK },
+      {
+        $match: {
+          $expr: { $ne: [{ $arrayElemAt: ["$offers.price", 0] }, { $arrayElemAt: ["$offers.price", 1] }] },
+        },
+      },
+      { $sort: { reviews: -1, bestPrice: 1 } },
+      { $group: { _id: "$baseName", doc: { $first: "$$ROOT" }, reviews: { $first: "$reviews" } } },
+      { $sort: { reviews: -1 } },
+      { $limit: limit },
+      { $replaceRoot: { newRoot: "$doc" } },
+    ])
+    .toArray();
+}
+
+/** The top value pick in a category, for the worked example of the score. */
+export async function topValue(category: string) {
+  const { products } = await collections();
+  return products.findOne({ category, inStock: true } as never, { sort: { valueScore: -1, reviews: -1 } });
+}
