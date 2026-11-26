@@ -81,7 +81,19 @@ export function extractNutrition(v: RawVariant) {
  * "MuscleBlaze Biozyme Performance Whey" are the same line.
  */
 export function lineName(baseName: string) {
-  let n = baseName.replace(/\((old|new)\s+mrp\)/gi, "").replace(/\s+/g, " ").trim();
+  let n = baseName
+    .replace(/\((old|new)\s+mrp\)/gi, "")
+    .replace(/[®™]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  // Store-side relisting suffixes: "Instant Oats OP", "Super Gainer XXL OP Old",
+  // "Raw Whey Protein Powders", "CreaPRO ... Powder from Germany".
+  // "(Pack of 2)" is kept: it is a different pack, not the same product.
+  let prev = "";
+  while (prev !== n) {
+    prev = n;
+    n = n.replace(/\s+(op|old|powders|powder from germany)$/i, "").trim();
+  }
   // "... Whey Protein Powder" -> "... Whey", but "Beginner's Protein Powder" -> "Beginner's Protein"
   const stripped = n.replace(/\s+protein\s+powder$/i, "");
   n = /(whey|isolate|zero|concentrate|casein)$/i.test(stripped) ? stripped : n.replace(/\s+powder$/i, "");
